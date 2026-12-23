@@ -23,7 +23,7 @@ function memoryClient(files = {}, { siteConfig = null, fail = [] } = {}) {
       return [...seen.values()];
     },
     async read(org, site, path) {
-      if (!store.files[path]) throw new Error('404');
+      if (!store.files[path]) throw Object.assign(new Error('404'), { status: 404 });
       return store.files[path];
     },
     async write(org, site, path, blob) {
@@ -151,19 +151,8 @@ test('reports a hidden image that cannot be copied and still copies the page', a
   const to = memoryClient();
   const res = await run(memoryClient(page(html)), to);
   assert.deepEqual(res.failures, [`${HIDDEN}: 404`]);
-  assert.deepEqual(res.unresolved, [`${SRC}${HIDDEN}`]);
+  assert.deepEqual(res.unresolved, [{ url: `${SRC}${HIDDEN}`, pages: ['/docs/library/blocks/hero.html'] }]);
   assert.equal(await to.store.files['/docs/library/blocks/hero.html'].text(), html);
-});
-
-test('does not copy hidden images outside the copied folder', async () => {
-  const from = memoryClient({
-    ...page(`<img src="${SRC}/.index/a.png"><img src="../../../.index/a.png">`),
-    '/.index/a.png': new Blob(['x']),
-  });
-  const to = memoryClient();
-  const res = await run(from, to);
-  assert.deepEqual(Object.keys(to.store.files), ['/docs/library/blocks/hero.html']);
-  assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/.index/a.png`] });
 });
 
 const copyOnly = (from, to) => ({
@@ -174,7 +163,7 @@ test('copies a single file and nothing else in its folder', async () => {
   const to = memoryClient();
   const res = await run(memoryClient(library()), to, copyOnly('/docs/library/blocks.json', '/docs/library/blocks.json'));
   assert.deepEqual(Object.keys(to.store.files), ['/docs/library/blocks.json']);
-  assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/docs/library/blocks/hero`] });
+  assert.deepEqual(res, { failures: [], unresolved: [{ url: `${SRC}/docs/library/blocks/hero`, pages: ['/docs/library/blocks.json'] }] });
 });
 
 test('copies a single page under a new name with its hidden image and own links', async () => {
@@ -191,7 +180,7 @@ test('copies a single page under a new name with its hidden image and own links'
     await to.store.files['/new/home.html'].text(),
     `<img src="https://content.da.live/o/s/new/.page/a.png"><img src="/new/.page/a.png"><a href="https://content.da.live/o/s/new/home#x"><a href="/new/home.html"><a href="${SRC}/docs/"><a href="/docs/other">`,
   );
-  assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/docs/`] });
+  assert.deepEqual(res, { failures: [], unresolved: [{ url: `${SRC}/docs/`, pages: ['/new/home.html'] }] });
 });
 
 test('copies a single page at the site root', async () => {
@@ -209,4 +198,75 @@ test('copies a single page at the site root', async () => {
 test('reports a single file that does not exist', async () => {
   const res = await run(memoryClient(), memoryClient(), copyOnly('/docs/no.html', '/docs/no.html'));
   assert.deepEqual(res.failures, ['/docs/no.html: 404']);
+});
+
+const png = () => new Blob(['x'], { type: 'image/png' });
+
+test('copies images stored elsewhere in the source site to the same path', async () => {
+  const from = memoryClient({
+    ...page(`<img src="${SRC}/media/helix.jpeg?w=1"><img src="${SRC}/.index/a.png"><img src="../../../media/b.png">`),
+    '/docs/library/icons.json': new Blob([`{"icon":"${SRC}/img/c.svg"}`]),
+    '/media/helix.jpeg': png(),
+    '/media/b.png': png(),
+    '/.index/a.png': png(),
+    '/img/c.svg': png(),
+  });
+  const to = memoryClient();
+  const res = await run(from, to);
+  assert.deepEqual(res, { failures: [], unresolved: [] });
+  assert.deepEqual(Object.keys(to.store.files).sort(), [
+    '/.index/a.png', '/docs/library/blocks/hero.html', '/docs/library/icons.json',
+    '/img/c.svg', '/media/b.png', '/media/helix.jpeg',
+  ]);
+  assert.equal(
+    await to.store.files['/docs/library/blocks/hero.html'].text(),
+    '<img src="https://content.da.live/o/s/media/helix.jpeg?w=1"><img src="https://content.da.live/o/s/.index/a.png"><img src="../../../media/b.png">',
+  );
+  assert.equal(await to.store.files['/docs/library/icons.json'].text(), '{"icon":"https://content.da.live/o/s/img/c.svg"}');
+});
+
+test('fixes relative image URLs when the page moves to another depth', async () => {
+  const from = memoryClient({
+    '/docs/page.html': new Blob(['<img src="../media/b c.png?w=1"><img src="/media/b c.png"><img src="img/d.png">']),
+    '/media/b c.png': png(),
+    '/docs/img/d.png': png(),
+  });
+  const to = memoryClient();
+  await run(from, to, copyOnly('/docs/page.html', '/a/b/home.html'));
+  assert.deepEqual(Object.keys(to.store.files).sort(), ['/a/b/home.html', '/docs/img/d.png', '/media/b c.png']);
+  assert.equal(
+    await to.store.files['/a/b/home.html'].text(),
+    '<img src="/media/b%20c.png?w=1"><img src="/media/b c.png"><img src="/docs/img/d.png">',
+  );
+});
+
+test('leaves images that are not da.live content alone', async () => {
+  const live = 'https://main--base--src.aem.live/media/helix.jpeg';
+  const html = `<img src="/icons/search.svg"><img src="${live}"><img src="${SRC}/media/gone.png"><a href="${SRC}/media/">`;
+  const from = memoryClient({ ...page(html), '/media/helix.jpeg': png() });
+  const to = memoryClient();
+  const res = await run(from, to);
+  const pages = ['/docs/library/blocks/hero.html'];
+  assert.deepEqual(res, {
+    failures: [],
+    unresolved: [live, `${SRC}/media/gone.png`, `${SRC}/media/`].map((url) => ({ url, pages })),
+  });
+  assert.equal(await to.store.files[pages[0]].text(), html);
+});
+
+test('reports an outside image that cannot be written', async () => {
+  const from = memoryClient({ ...page(`<img src="${SRC}/media/helix.jpeg">`), '/media/helix.jpeg': png() });
+  const to = memoryClient({}, { fail: ['/media/helix.jpeg'] });
+  const res = await run(from, to);
+  assert.deepEqual(res.failures, ['/media/helix.jpeg: write /media/helix.jpeg failed']);
+  assert.equal(res.unresolved[0].url, `${SRC}/media/helix.jpeg`);
+});
+
+test('lists every page that uses a link that was not changed', async () => {
+  const html = `<a href="${SRC}/en/about"><a href="${SRC}/en/about">`;
+  const from = memoryClient({ ...page(html), '/docs/library/two.html': new Blob([html]) });
+  const res = await run(from, memoryClient());
+  assert.deepEqual(res.unresolved, [{
+    url: `${SRC}/en/about`, pages: ['/docs/library/blocks/hero.html', '/docs/library/two.html'],
+  }]);
 });
