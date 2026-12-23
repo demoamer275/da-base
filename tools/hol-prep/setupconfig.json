@@ -1,0 +1,44 @@
+{
+  "api": {
+    "source": { "version": "helix5", "endpoint": "https://admin.da.live" },
+    "target": { "version": "helix5", "endpoint": "https://admin.da.live" }
+  },
+  "copy": [
+    { "from": "/demoamer275/da-base/docs/library", "to": "/docs/library" }
+  ],
+  "sheets": [
+    {
+      "name": "data",
+      "columns": ["key", "value"],
+      "values": [
+        {
+          "key": "aem.repositoryId",
+          "value": "author-p46827-e1901641.adobeaemcloud.com"
+        },
+        {
+          "key": "editor.path",
+          "value": "/{{org}}/{{site}}/data/dialogs=https://da.live/form#"
+        }
+      ]
+    },
+    {
+      "name": "library",
+      "columns": ["title", "path", "format", "icon", "experience", "ref"],
+      "values": [
+        {
+          "title": "Blocks",
+          "path": "https://content.da.live/{{org}}/{{site}}/docs/library/blocks.json"
+        },
+        {
+          "title": "Templates",
+          "path": "https://content.da.live/{{org}}/{{site}}/docs/library/templates.json"
+        },
+        {
+          "title": "Icons",
+          "path": "https://content.da.live/{{org}}/{{site}}/docs/library/icons.json",
+          "format": ":<content>:"
+        }
+      ]
+    }
+  ]
+}
