@@ -133,7 +133,7 @@ export function parseSource(from) {
 function createJob({ from, to }) {
   const source = parseSource(from);
   const dest = to.replace(/\/+$/, '');
-  const job = { from, files: new Set(), hidden: new Set() };
+  const job = { from, files: new Set(), assets: new Set() };
   if (!getExtension(source.path)) return { ...job, source, to: dest };
   const parent = (path) => path.slice(0, path.lastIndexOf('/'));
   return {
@@ -144,8 +144,19 @@ function createJob({ from, to }) {
   };
 }
 
+function isInFolder(path, source) {
+  return path === source.path || path.startsWith(`${source.path}/`);
+}
+
+function isHiddenInFolder(path, source) {
+  return isInFolder(path, source) && path.slice(source.path.length).includes('/.');
+}
+
+// Files outside the copied folder keep their path in the target site.
 function getDestination(path, { source, to, file }) {
-  return path === file?.from ? file.to : `${to}${path.slice(source.path.length)}`;
+  if (path === file?.from) return file.to;
+  const moves = file ? isHiddenInFolder(path, source) : isInFolder(path, source);
+  return moves ? `${to}${path.slice(source.path.length)}` : path;
 }
 
 function escapeRegExp(text) {
@@ -167,62 +178,75 @@ function decodePath(path) {
   }
 }
 
-const URL_ATTRIBUTES = /(\s(src|srcset|poster|href)=")([^"]*)"/gi;
-
-function attributeUrls(name, value) {
-  if (name.toLowerCase() !== 'srcset') return [value];
-  return value.split(',').map((candidate) => candidate.trim().split(/\s/)[0]);
+function encodePath(path) {
+  return path.split('/').map(encodeURIComponent).join('/');
 }
 
-// Finds files in hidden folders (e.g. `.hero/a.png`), which the list API leaves out.
-function findHiddenFiles(text, { source, page }) {
-  const paths = [...text.matchAll(sourceUrlPattern(source))].map(([, , rest]) => rest.replace(/[?#].*$/, ''));
+const URL_ATTRIBUTES = /(\s(src|srcset|poster|href)=")([^"]*)"/gi;
+const IMAGE = /\.(avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
+const PAGE_ORIGIN = 'https://page';
+
+// Calls `fn` for every URL in an HTML page that is relative to that page.
+function replaceRelativeUrls(html, page, fn) {
+  const base = `${PAGE_ORIGIN}${encodePath(page)}`;
+  const replaceUrl = (value) => {
+    if (!URL.canParse(value, base)) return value;
+    const url = new URL(value, base);
+    return url.origin === PAGE_ORIGIN ? fn(value, url) : value;
+  };
+  return html.replace(URL_ATTRIBUTES, (attribute, start, name, value) => {
+    const replaced = name.toLowerCase() === 'srcset'
+      ? value.split(',').map((candidate) => candidate.replace(/\S+/, replaceUrl)).join(',')
+      : replaceUrl(value);
+    return `${start}${replaced}"`;
+  });
+}
+
+// Finds files the listing does not include: images stored anywhere in the source site, and
+// anything in the hidden folders (e.g. `.hero/a.png`) of the copied folder.
+function findAssets(text, { source, page }) {
+  const paths = [...text.matchAll(sourceUrlPattern(source))]
+    .filter(([, tier]) => !tier)
+    .map(([, , rest]) => rest.replace(/[?#].*$/, ''));
   if (page.endsWith('.html')) {
-    const base = `https://page${page}`;
-    [...text.matchAll(URL_ATTRIBUTES)]
-      .flatMap(([, , name, value]) => attributeUrls(name, value))
-      .filter((url) => URL.canParse(url, base))
-      .map((url) => new URL(url, base))
-      .filter(({ host }) => host === 'page')
-      .forEach(({ pathname }) => paths.push(pathname));
+    replaceRelativeUrls(text, page, (value, { pathname }) => {
+      paths.push(pathname);
+      return value;
+    });
   }
-  return [...new Set(paths.map(decodePath))].filter((path) => path.startsWith(`${source.path}/`)
-    && path.slice(source.path.length).includes('/.') && getExtension(path));
+  return [...new Set(paths.map(decodePath))].filter((path) => IMAGE.test(path)
+    || (isHiddenInFolder(path, source) && getExtension(path)));
 }
 
 export function rewriteLinks(text, {
-  source, target, files, file,
+  source, target, files, file, page,
 }) {
   const unresolved = new Set();
   let count = 0;
-  const isCopied = (encoded) => {
-    const path = decodePath(encoded);
+  const job = { source, to: target.path, file };
+  const isCopied = (path) => {
     if (files.has(path) || files.has(`${path}.html`)) return true;
-    return !file && [...files].some((name) => name.startsWith(`${path.replace(/\/$/, '')}/`));
+    return !file && isInFolder(path, source)
+      && [...files].some((name) => name.startsWith(`${path.replace(/\/$/, '')}/`));
   };
-  const relocate = (encoded) => {
-    const path = decodePath(encoded);
-    if (path === file?.from) return encodeURI(file.to);
-    if (`${path}.html` === file?.from) return encodeURI(file.to.replace(/\.html$/, ''));
-    return `${target.path}${encoded.slice(source.path.length)}`;
-  };
+  const relocate = (path) => (`${path}.html` === file?.from
+    ? file.to.replace(/\.html$/, '') : getDestination(path, job));
 
-  // Page-relative URLs stay valid because the folder structure is kept.
-  const rootRelative = new RegExp(`(^|,\\s*)${escapeRegExp(source.path)}(/[^\\s,?#]*)`, 'g');
-  const relative = target.path === source.path && !file ? text : text.replace(
-    URL_ATTRIBUTES,
-    (attribute, start, name, value) => `${start}${value.replace(rootRelative, (url, before, rest) => {
-      const path = `${source.path}${rest}`;
-      if (!isCopied(path)) return url;
-      count += 1;
-      return `${before}${relocate(path)}`;
-    })}"`,
-  );
+  const relative = !page?.endsWith('.html') ? text : replaceRelativeUrls(text, page, (value, url) => {
+    const path = decodePath(url.pathname);
+    if (!isCopied(path)) return value;
+    const dest = relocate(path);
+    const current = new URL(value, `${PAGE_ORIGIN}${encodePath(getDestination(page, job))}`);
+    if (decodePath(current.pathname) === dest) return value;
+    count += 1;
+    return `${encodePath(dest)}${url.search}${url.hash}`;
+  });
 
   const rewritten = relative.replace(sourceUrlPattern(source), (url, tier, rest) => {
-    const [, path, suffix] = rest.match(/^([^?#]*)(.*)$/);
-    const inFolder = path === source.path || path.startsWith(`${source.path}/`);
-    if (!inFolder || !isCopied(path)) {
+    const [, encoded, suffix] = rest.match(/^([^?#]*)(.*)$/);
+    const path = decodePath(encoded);
+    // Images copied from elsewhere are not previewed, so aem.page and aem.live cannot serve them.
+    if (!isCopied(path) || (tier && !isInFolder(path, source))) {
       unresolved.add(url);
       return url;
     }
@@ -230,11 +254,10 @@ export function rewriteLinks(text, {
     const host = tier
       ? `main--${target.site}--${target.org}.aem.${tier}`
       : `content.da.live/${target.org}/${target.site}`;
-    return `https://${host}${relocate(path)}${suffix}`;
+    return `https://${host}${encodePath(relocate(path))}${suffix}`;
   });
   return { text: rewritten, count, unresolved: [...unresolved] };
 }
-
 async function listFiles(client, { org, site, path }) {
   const items = await client.list(org, site, path);
   const nested = await Promise.all(items.map((item) => (
@@ -264,7 +287,7 @@ export async function runSetup({
   if (jobs.some(isTarget)) throw new Error('This is the source site. Open the app from the site you want to set up.');
 
   const failures = [];
-  const unresolved = new Set();
+  const unresolved = new Map();
 
   if (sheets) {
     try {
@@ -276,7 +299,7 @@ export async function runSetup({
     }
   }
 
-  async function copyHiddenFile(path, job) {
+  async function copyAsset(path, job) {
     const { source, files } = job;
     const dest = getDestination(path, job);
     try {
@@ -285,13 +308,15 @@ export async function runSetup({
       files.add(path);
       log(`Copied ${dest}`);
     } catch (e) {
+      // Other missing images may be served from the code repo, so they are not failures.
+      if (e.status === 404 && !isHiddenInFolder(path, source)) return;
       failures.push(`${dest}: ${e.message}`);
     }
   }
 
   async function copyFile(path, job) {
     const {
-      source, to, files, hidden, file,
+      source, to, files, assets, file,
     } = job;
     const dest = getDestination(path, job);
     try {
@@ -299,15 +324,17 @@ export async function runSetup({
       let links = 0;
       if (/\.(html|json)$/.test(path)) {
         const text = await blob.text();
-        const found = findHiddenFiles(text, { source, page: path })
-          .filter((name) => !hidden.has(name));
-        found.forEach((name) => hidden.add(name));
-        await Promise.all(found.map((name) => copyHiddenFile(name, job)));
+        const found = findAssets(text, { source, page: path })
+          .filter((name) => !files.has(name) && !assets.has(name));
+        found.forEach((name) => assets.add(name));
+        await Promise.all(found.map((name) => copyAsset(name, job)));
         const res = rewriteLinks(text, {
-          source, target: { ...target, path: to }, files, file,
+          source, target: { ...target, path: to }, files, file, page: path,
         });
         links = res.count;
-        res.unresolved.forEach((url) => unresolved.add(url));
+        res.unresolved.forEach((url) => {
+          unresolved.set(url, [...(unresolved.get(url) || []), dest]);
+        });
         blob = new Blob([res.text], { type: path.endsWith('.json') ? 'application/json' : 'text/html' });
       }
       await targetClient.write(target.org, target.site, dest, blob);
@@ -332,5 +359,8 @@ export async function runSetup({
     }
   }, Promise.resolve());
 
-  return { failures, unresolved: [...unresolved] };
+  return {
+    failures,
+    unresolved: [...unresolved].map(([url, pages]) => ({ url, pages })),
+  };
 }

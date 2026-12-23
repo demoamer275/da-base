@@ -41,9 +41,12 @@ Source and target are configured separately because they may migrate at differen
 - Several rows may share a key (`editor.path` allows this). Each JSON row claims its own
   existing row, identical rows first, so rerunning changes nothing.
 - Links to copied files are repointed to the target. Other links to the source site are
-  unchanged and listed.
+  unchanged and listed with the pages that use them.
 - The list API does not return hidden folders (`.hero/a.png`). Files in them that a copied page
   or sheet refers to are read by path and copied before the page is written.
+- Images used by a copied page or sheet are copied from anywhere in the source site. Those outside
+  the copied folder keep their path. If da.live has no such image it is not a failure, because it
+  may be served from the code repo.
 - A `copy` path with an extension is a single file; `to` is then its full new path. Without one
   it is a folder.
 - A failure is reported and the remaining work continues.

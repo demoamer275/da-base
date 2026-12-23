@@ -21,9 +21,15 @@ function setStatus(text, kind = '') {
   status.className = `status ${kind}`.trim();
 }
 
-function addItem(list, text) {
+function addItem(list, text, note) {
   const li = document.createElement('li');
   li.textContent = text;
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = note;
+    li.append(p);
+  }
   $(list).append(li);
   $(`${list}-view`).hidden = false;
 }
@@ -74,7 +80,7 @@ async function run(config, target, token) {
       log: (message) => addItem('log', message),
     });
     failures.forEach((failure) => addItem('failures', failure));
-    unresolved.forEach((url) => addItem('links', url));
+    unresolved.forEach(({ url, pages }) => addItem('links', url, `Used in: ${pages.join(', ')}`));
     if (failures.length) setStatus(`Finished with ${failures.length} failed. You can run setup again.`, 'error');
     else setStatus('Setup complete.', 'success');
   } catch (e) {

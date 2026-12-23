@@ -46,8 +46,12 @@ Without an extension, `from` is treated as a folder.
 
 ### Images
 
-Images in hidden folders (such as `.hero/`) are copied when a copied page uses them. An image that cannot be copied is listed as failed and its link is left unchanged.
+Images that a copied page or sheet uses are copied too, wherever they are stored in the source
+site, and their links are updated. Images outside the copied folder keep their path, so
+`/media/a.png` goes to `/media/a.png` and overwrites any file already there.
 
+An image that cannot be copied keeps its original link. Links that still point to the source
+site are listed after the run with the pages that use them.
 ### Moving to Helix 6
 
 Change the side that has migrated:
