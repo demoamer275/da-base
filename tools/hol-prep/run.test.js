@@ -165,3 +165,48 @@ test('does not copy hidden images outside the copied folder', async () => {
   assert.deepEqual(Object.keys(to.store.files), ['/docs/library/blocks/hero.html']);
   assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/.index/a.png`] });
 });
+
+const copyOnly = (from, to) => ({
+  sheets: false, config: { ...config, copy: [{ from: `/src/base${from}`, to }] },
+});
+
+test('copies a single file and nothing else in its folder', async () => {
+  const to = memoryClient();
+  const res = await run(memoryClient(library()), to, copyOnly('/docs/library/blocks.json', '/docs/library/blocks.json'));
+  assert.deepEqual(Object.keys(to.store.files), ['/docs/library/blocks.json']);
+  assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/docs/library/blocks/hero`] });
+});
+
+test('copies a single page under a new name with its hidden image and own links', async () => {
+  const html = `<img src="${SRC}/docs/.page/a.png"><img src="/docs/.page/a.png"><a href="${SRC}/docs/page#x"><a href="/docs/page.html"><a href="${SRC}/docs/"><a href="/docs/other">`;
+  const from = memoryClient({
+    '/docs/page.html': new Blob([html], { type: 'text/html' }),
+    '/docs/.page/a.png': new Blob(['x'], { type: 'image/png' }),
+    '/docs/other.html': new Blob(['other']),
+  });
+  const to = memoryClient();
+  const res = await run(from, to, copyOnly('/docs/page.html', '/new/home.html'));
+  assert.deepEqual(Object.keys(to.store.files).sort(), ['/new/.page/a.png', '/new/home.html']);
+  assert.equal(
+    await to.store.files['/new/home.html'].text(),
+    `<img src="https://content.da.live/o/s/new/.page/a.png"><img src="/new/.page/a.png"><a href="https://content.da.live/o/s/new/home#x"><a href="/new/home.html"><a href="${SRC}/docs/"><a href="/docs/other">`,
+  );
+  assert.deepEqual(res, { failures: [], unresolved: [`${SRC}/docs/`] });
+});
+
+test('copies a single page at the site root', async () => {
+  const from = memoryClient({
+    '/index.html': new Blob([`<img src="${SRC}/.index/a.png">`]),
+    '/.index/a.png': new Blob(['x']),
+  });
+  const to = memoryClient();
+  const res = await run(from, to, copyOnly('/index.html', '/index.html'));
+  assert.deepEqual(res, { failures: [], unresolved: [] });
+  assert.deepEqual(Object.keys(to.store.files).sort(), ['/.index/a.png', '/index.html']);
+  assert.equal(await to.store.files['/index.html'].text(), '<img src="https://content.da.live/o/s/.index/a.png">');
+});
+
+test('reports a single file that does not exist', async () => {
+  const res = await run(memoryClient(), memoryClient(), copyOnly('/docs/no.html', '/docs/no.html'));
+  assert.deepEqual(res.failures, ['/docs/no.html: 404']);
+});

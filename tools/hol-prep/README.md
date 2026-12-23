@@ -25,7 +25,7 @@ Read each time the app loads.
 | Setting | Meaning |
 |---|---|
 | `api.source`, `api.target` | `version` and `endpoint` for the site copied from and the site being set up |
-| `copy` | Folders to copy: `from` is `/org/site/path`, `to` is a path in the target site |
+| `copy` | Folders or files to copy: `from` is `/org/site/path`, `to` is a path in the target site |
 | `sheets` | Tabs to write. Missing tabs are created. Every key in `values` must be listed in `columns` |
 
 `{{org}}` and `{{site}}` in sheet values become the current org and site.
@@ -33,8 +33,20 @@ Read each time the app loads.
 Rows match on the first column. A matching row is updated, a missing row is added, and other
 rows are left alone.
 
-Images in hidden folders (such as `.hero/`) are copied when a page in the copied folder uses
-them. An image that cannot be copied is listed as failed and its link is left unchanged.
+### Copying a single file
+
+Include the extension in both paths. `to` is the full path of the new file, so it can also
+rename it:
+
+```json
+{ "from": "/demoamer275/da-base/docs/page.html", "to": "/docs/page.html" }
+```
+
+Without an extension, `from` is treated as a folder.
+
+### Images
+
+Images in hidden folders (such as `.hero/`) are copied when a copied page uses them. An image that cannot be copied is listed as failed and its link is left unchanged.
 
 ### Moving to Helix 6
 
