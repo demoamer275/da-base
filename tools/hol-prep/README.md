@@ -33,6 +33,9 @@ Read each time the app loads.
 Rows match on the first column. A matching row is updated, a missing row is added, and other
 rows are left alone.
 
+Images in hidden folders (such as `.hero/`) are copied when a page in the copied folder uses
+them. An image that cannot be copied is listed as failed and its link is left unchanged.
+
 ### Moving to Helix 6
 
 Change the side that has migrated:

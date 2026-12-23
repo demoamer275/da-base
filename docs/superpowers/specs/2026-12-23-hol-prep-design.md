@@ -40,8 +40,10 @@ Source and target are configured separately because they may migrate at differen
 - A site config may be missing, single-tab (`:type: sheet`) or multi-tab. All tabs survive.
 - Several rows may share a key (`editor.path` allows this). Each JSON row claims its own
   existing row, identical rows first, so rerunning changes nothing.
-- Links to copied files are repointed to the target. Other links to the source site, including
-  images in hidden folders that the list API does not return, are unchanged and listed.
+- Links to copied files are repointed to the target. Other links to the source site are
+  unchanged and listed.
+- The list API does not return hidden folders (`.hero/a.png`). Files in them that a copied page
+  or sheet refers to are read by path and copied before the page is written.
 - A failure is reported and the remaining work continues.
 - The app refuses to run against the source site.
 
