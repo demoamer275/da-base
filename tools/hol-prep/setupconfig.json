@@ -39,6 +39,16 @@
           "format": ":<content>:"
         }
       ]
+    },{
+      "name": "apps",
+      "columns": ["title", "description", "image", "path", "ref"],
+      "values": [
+        {
+          "title": "SubSite Admin",
+          "description": "Admin interface for managing subsites.",
+          "path": "/app/{{org}}/{{site}}/tools/subsite-admin/subsite-admin"
+        }
+      ]
     }
   ]
 }
