@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!--
+  HOL Prep - DA fullscreen app. Sets up a site for a hands-on lab: writes the plugin and
+  library settings from /tools/hol-prep/setupconfig.json into the site's config sheet and
+  copies the da-base block library into the site.
+
+  Open from the site you want to set up: https://da.live/app/{org}/{site}/tools/hol-prep
+-->
+<html lang="en">
+  <head>
+    <title>HOL Prep</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/tools/hol-prep/hol-prep.css">
+    <!-- Import DA App SDK first so the app is ready to receive DA's init message -->
+    <script src="https://da.live/nx/utils/sdk.js" type="module"></script>
+    <script src="/tools/hol-prep/hol-prep.js" type="module"></script>
+  </head>
+  <body>
+    <main>
+      <h1>HOL Prep</h1>
+      <p id="status" class="status" role="status">Loading.</p>
+
+      <form id="setup" class="panel" hidden>
+        <dl>
+          <dt>Target site</dt>
+          <dd id="target"></dd>
+          <dt>Target API</dt>
+          <dd id="api"></dd>
+        </dl>
+        <label><input id="do-sheets" type="checkbox" checked> <span id="sheets-label"></span></label>
+        <label><input id="do-copy" type="checkbox" checked> <span id="copy-label"></span></label>
+        <button id="run" type="submit">Run setup</button>
+      </form>
+
+      <section id="failures-view" class="panel" hidden>
+        <h2>Failed</h2>
+        <ul id="failures"></ul>
+      </section>
+
+      <section id="links-view" class="panel" hidden>
+        <h2>Links still pointing to the source site</h2>
+        <p class="note">These files are outside the copied content, so their links were not changed.</p>
+        <ul id="links"></ul>
+      </section>
+
+      <section id="log-view" class="panel" hidden>
+        <h2>Completed</h2>
+        <ul id="log"></ul>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,90 @@
+body {
+  max-width: 800px;
+  margin: 32px auto;
+  padding: 0 16px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.4;
+  color: #222;
+  background: #fff;
+}
+
+body h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.status {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f2f4ff;
+}
+
+.status.error {
+  background: #fdecea;
+  color: #b71c1c;
+}
+
+.status.warn {
+  background: #fff8e1;
+  color: #7a5200;
+}
+
+.status.success {
+  background: #e8f5e9;
+  color: #1b5e20;
+}
+
+.panel {
+  margin: 0 0 16px;
+  padding: 18px 24px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.panel dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+}
+
+.panel dt {
+  font-weight: 700;
+}
+
+.panel dd {
+  margin: 0;
+}
+
+.panel label {
+  display: block;
+  margin: 8px 0;
+}
+
+.panel ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.panel button {
+  margin-top: 12px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  background: #3b63fb;
+  color: #fff;
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  background: #eee;
+  color: #666;
+  cursor: not-allowed;
+}
+
+.note {
+  margin: 0 0 8px;
+  color: #666;
+}
