@@ -44,6 +44,8 @@ Source and target are configured separately because they may migrate at differen
   unchanged and listed.
 - The list API does not return hidden folders (`.hero/a.png`). Files in them that a copied page
   or sheet refers to are read by path and copied before the page is written.
+- A `copy` path with an extension is a single file; `to` is then its full new path. Without one
+  it is a folder.
 - A failure is reported and the remaining work continues.
 - The app refuses to run against the source site.
 

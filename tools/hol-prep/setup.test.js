@@ -164,3 +164,11 @@ test('rewriteLinks ignores a site whose name starts with the source site', () =>
   const text = 'https://content.da.live/demoamer275/da-base-2/docs/library/blocks/hero';
   assert.deepEqual(rewriteLinks(text, link), { text, count: 0, unresolved: [] });
 });
+
+test('validateConfig accepts matching file paths and rejects mixed ones', () => {
+  const errors = (from, to) => validateConfig({ ...shipped, copy: [{ from, to }] });
+  assert.deepEqual(errors('/o/s/docs/page.html', '/docs/other.html'), []);
+  assert.deepEqual(errors('/o/s/docs/page.html', '/docs'), ['copy 1: "to" must end in ".html", like "from".']);
+  assert.deepEqual(errors('/o/s/docs/page.html', '/docs/page.json'), ['copy 1: "to" must end in ".html", like "from".']);
+  assert.deepEqual(errors('/o/s/docs', '/docs/page.html'), ['copy 1: "to" must be a folder, like "from".']);
+});
