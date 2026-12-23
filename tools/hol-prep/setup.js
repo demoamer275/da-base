@@ -126,17 +126,65 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function rewriteLinks(text, { source, target, files }) {
+function sourceUrlPattern(source) {
   const org = escapeRegExp(source.org);
   const site = escapeRegExp(source.site);
   const hosts = `content\\.da\\.live/${org}/${site}|main--${site}--${org}\\.aem\\.(page|live)`;
-  const pattern = new RegExp(`https://(?:${hosts})(?=[/\\s"'<>)]|$)([^\\s"'<>),\\\\]*)`, 'gi');
+  return new RegExp(`https://(?:${hosts})(?=[/\\s"'<>)]|$)([^\\s"'<>),\\\\]*)`, 'gi');
+}
+
+function decodePath(path) {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+const URL_ATTRIBUTES = /(\s(src|srcset|poster|href)=")([^"]*)"/gi;
+
+function attributeUrls(name, value) {
+  if (name.toLowerCase() !== 'srcset') return [value];
+  return value.split(',').map((candidate) => candidate.trim().split(/\s/)[0]);
+}
+
+// Finds files in hidden folders (e.g. `.hero/a.png`), which the list API leaves out.
+function findHiddenFiles(text, { source, page }) {
+  const paths = [...text.matchAll(sourceUrlPattern(source))].map(([, , rest]) => rest.replace(/[?#].*$/, ''));
+  if (page.endsWith('.html')) {
+    const base = `https://page${page}`;
+    [...text.matchAll(URL_ATTRIBUTES)]
+      .flatMap(([, , name, value]) => attributeUrls(name, value))
+      .filter((url) => URL.canParse(url, base))
+      .map((url) => new URL(url, base))
+      .filter(({ host }) => host === 'page')
+      .forEach(({ pathname }) => paths.push(pathname));
+  }
+  return [...new Set(paths.map(decodePath))].filter((path) => path.startsWith(`${source.path}/`)
+    && path.slice(source.path.length).includes('/.') && /[^/]\.[^/.]+$/.test(path));
+}
+
+export function rewriteLinks(text, { source, target, files }) {
   const unresolved = new Set();
   let count = 0;
-  const isCopied = (path) => files.has(path) || files.has(`${path}.html`)
-    || [...files].some((file) => file.startsWith(`${path.replace(/\/$/, '')}/`));
+  const isCopied = (encoded) => {
+    const path = decodePath(encoded);
+    return files.has(path) || files.has(`${path}.html`)
+      || [...files].some((file) => file.startsWith(`${path.replace(/\/$/, '')}/`));
+  };
 
-  const rewritten = text.replace(pattern, (url, tier, rest) => {
+  // Page-relative URLs stay valid because the folder structure is kept.
+  const rootRelative = new RegExp(`(^|,\\s*)${escapeRegExp(source.path)}(/[^\\s,?#]*)`, 'g');
+  const relative = target.path === source.path ? text : text.replace(
+    URL_ATTRIBUTES,
+    (attribute, start, name, value) => `${start}${value.replace(rootRelative, (url, before, rest) => {
+      if (!isCopied(`${source.path}${rest}`)) return url;
+      count += 1;
+      return `${before}${target.path}${rest}`;
+    })}"`,
+  );
+
+  const rewritten = relative.replace(sourceUrlPattern(source), (url, tier, rest) => {
     const [, path, suffix] = rest.match(/^([^?#]*)(.*)$/);
     const inFolder = path === source.path || path.startsWith(`${source.path}/`);
     if (!inFolder || !isCopied(path)) {
@@ -193,13 +241,33 @@ export async function runSetup({
     }
   }
 
-  async function copyFile(path, { source, to, files }) {
+  async function copyHiddenFile(path, { source, to, files }) {
+    const dest = `${to}${path.slice(source.path.length)}`;
+    try {
+      const blob = await sourceClient.read(source.org, source.site, path);
+      await targetClient.write(target.org, target.site, dest, blob);
+      files.add(path);
+      log(`Copied ${dest}`);
+    } catch (e) {
+      failures.push(`${dest}: ${e.message}`);
+    }
+  }
+
+  async function copyFile(path, job) {
+    const {
+      source, to, files, hidden,
+    } = job;
     const dest = `${to}${path.slice(source.path.length)}`;
     try {
       let blob = await sourceClient.read(source.org, source.site, path);
       let links = 0;
       if (/\.(html|json)$/.test(path)) {
-        const res = rewriteLinks(await blob.text(), {
+        const text = await blob.text();
+        const found = findHiddenFiles(text, { source, page: path })
+          .filter((file) => !hidden.has(file));
+        found.forEach((file) => hidden.add(file));
+        await Promise.all(found.map((file) => copyHiddenFile(file, job)));
+        const res = rewriteLinks(text, {
           source, target: { ...target, path: to }, files,
         });
         links = res.count;
@@ -218,8 +286,11 @@ export async function runSetup({
     try {
       const files = new Set(await listFiles(sourceClient, source));
       if (!files.size) throw new Error('no files found');
+      const job = {
+        source, to, files, hidden: new Set(),
+      };
       await [...files].reduce(
-        (prev, path) => prev.then(() => copyFile(path, { source, to, files })),
+        (prev, path) => prev.then(() => copyFile(path, job)),
         Promise.resolve(),
       );
     } catch (e) {
