@@ -4,7 +4,9 @@
     "target": { "version": "helix5", "endpoint": "https://admin.da.live" }
   },
   "copy": [
-    { "from": "/demoamer275/da-base/docs/library", "to": "/docs/library" }
+    { "from": "/demoamer275/da-base/docs/library", "to": "/docs/library" },
+    { "from": "/demoamer275/da-base/index.html", "to": "/index.html" },
+    { "from": "/demoamer275/da-base/nav.html", "to": "/nav.html" }
   ],
   "sheets": [
     {
